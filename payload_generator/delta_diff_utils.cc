@@ -95,6 +95,10 @@ const uint64_t kMaxZucchiniDestinationSize = 150 * 1024 * 1024;  // bytes
 
 const int kBrotliCompressionQuality = 11;
 
+// bzip2 rarely beats xz on blobs of this size or larger, and then only by a
+// small margin, so it is not worth the extra compression time.
+const size_t kMinBlobSizeToSkipBzip = 256 * 1024;  // bytes
+
 // Storing a diff operation has more overhead over replace operation in the
 // manifest, we need to store an additional src_sha256_hash which is 32 bytes
 // and not compressible, and also src_extents which could use anywhere from a
@@ -988,12 +992,10 @@ bool GenerateBestFullOperation(const brillo::Blob& new_data,
           out_blob_set = true;
         }
       }
-      // Try compressing it with bzip2.
-      if (version.OperationAllowed(InstallOperation::REPLACE_BZ)) {
+      // Try compressing it with bzip2, unless xz worked on a large blob.
+      if (version.OperationAllowed(InstallOperation::REPLACE_BZ) &&
+          (!out_blob_set || new_data.size() < kMinBlobSizeToSkipBzip)) {
         brillo::Blob new_data_bz;
-        // TODO(deymo): Implement some heuristic to determine if it is worth
-        // trying to compress the blob with bzip2 if we already have a good
-        // REPLACE_XZ.
         if (BzipCompress(new_data, &new_data_bz) && !new_data_bz.empty()) {
           bz_size = new_data_bz.size();
           if (!out_blob_set || out_blob->size() > bz_size) {
